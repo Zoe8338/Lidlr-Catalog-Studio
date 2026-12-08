@@ -1,0 +1,6 @@
+{
+  "name": "Lidlr Catalog Studio",
+  "description": "Generate multi-country retail flyer PDF product catalogs from the Lidlr API and export a ready-to-install Debian .deb desktop application.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
