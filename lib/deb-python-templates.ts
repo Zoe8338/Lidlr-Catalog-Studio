@@ -1404,7 +1404,7 @@ def run_tk_app(defaults: Dict[str, Any]) -> None:
 
     root = tk.Tk()
     root.title("Lidlr Catalog Studio")
-    root.geometry("880x560")
+    root.geometry("940x620")
 
     products: List[Dict[str, Any]] = list(defaults.get("fallbackProducts", []))
     brand_vars: Dict[str, tk.BooleanVar] = {}
@@ -1419,61 +1419,131 @@ def run_tk_app(defaults: Dict[str, Any]) -> None:
     path_var = tk.StringVar(value=defaults.get("productsPath", "/api/products"))
     tk.Entry(top, textvariable=path_var, width=16).pack(side="left", padx=4)
 
-    status_var = tk.StringVar(value=f"Loaded {len(products)} products.")
+    status_var = tk.StringVar(
+        value=f"Loaded {len(products)} sample products. Click Sync API to pull live items, categories & prices."
+    )
     tk.Label(root, textvariable=status_var, anchor="w", padx=12).pack(fill="x")
 
     mid = tk.Frame(root, padx=12, pady=8)
     mid.pack(fill="both", expand=True)
 
-    b_frame = tk.LabelFrame(mid, text="Brands", padx=8, pady=8)
-    b_frame.pack(side="left", fill="both", expand=True, padx=(0, 6))
-    cat_frame = tk.LabelFrame(mid, text="Categories", padx=8, pady=8)
-    cat_frame.pack(side="left", fill="both", expand=True, padx=(0, 6))
-    c_frame = tk.LabelFrame(mid, text="Countries", padx=8, pady=8)
-    c_frame.pack(side="right", fill="both", expand=True)
+    def make_scrollable_box(parent: tk.Widget, title: str) -> tk.Frame:
+        outer = tk.LabelFrame(parent, text=title, padx=4, pady=4)
+        outer.pack(side="left", fill="both", expand=True, padx=4)
+        canvas = tk.Canvas(outer, highlightthickness=0)
+        sb_scroll = tk.Scrollbar(outer, orient="vertical", command=canvas.yview)
+        inner = tk.Frame(canvas, padx=4, pady=4)
+        inner.bind(
+            "<Configure>",
+            lambda _e: canvas.configure(scrollregion=canvas.bbox("all")),
+        )
+        canvas.create_window((0, 0), window=inner, anchor="nw")
+        canvas.configure(yscrollcommand=sb_scroll.set)
+        canvas.pack(side="left", fill="both", expand=True)
+        sb_scroll.pack(side="right", fill="y")
+        return inner
+
+    b_frame = make_scrollable_box(mid, "1. Select Brands")
+    cat_frame = make_scrollable_box(mid, "2. Select Categories")
+    c_frame = make_scrollable_box(mid, "3. Country Prices")
+
+    def populate_checks(
+        container: tk.Frame,
+        var_store: Dict[str, tk.BooleanVar],
+        labels: List[str],
+        active_set: Set[str],
+        default_all_when_empty: bool = True,
+        sub_items: Set[str] = frozenset(),
+    ) -> None:
+        for w in container.winfo_children():
+            w.destroy()
+        var_store.clear()
+        active_lower = {str(x).lstrip("↳ ").lower() for x in active_set}
+        for lbl in labels:
+            checked = (default_all_when_empty and not active_lower) or (lbl.lower() in active_lower)
+            var = tk.BooleanVar(value=checked)
+            var_store[lbl] = var
+            disp = f"   ↳ {lbl}" if lbl in sub_items else lbl
+            tk.Checkbutton(container, text=disp, variable=var, anchor="w").pack(fill="x", anchor="w")
 
     preset_b = set(defaults.get("presetBrands", []))
     tk_brands = [name for _, name, _ in LIDLR_BRAND_TREE]
-    for b in tk_brands:
-        var = tk.BooleanVar(value=(not preset_b) or (b in preset_b))
-        brand_vars[b] = var
-        disp = f"  ↳ {b}" if b in SUBBRAND_SET else b
-        tk.Checkbutton(b_frame, text=disp, variable=var).pack(anchor="w")
+    for p in products:
+        pb = str(p.get("brand", "Lidl"))
+        if pb and not any(pb.lower() == b.lower() for b in tk_brands):
+            tk_brands.append(pb)
+    populate_checks(b_frame, brand_vars, tk_brands, preset_b, sub_items=SUBBRAND_SET)
 
     preset_cat = set(defaults.get("presetCategories", []))
-    for _, cname in DEFAULT_CATEGORIES:
-        var = tk.BooleanVar(value=(cname in preset_cat))
-        cat_vars[cname] = var
-        tk.Checkbutton(cat_frame, text=cname, variable=var).pack(anchor="w")
+    tk_cats = [cname for _, cname in DEFAULT_CATEGORIES]
+    for p in products:
+        pc = str(p.get("category", "Assortment"))
+        if pc and pc not in tk_cats:
+            tk_cats.append(pc)
+    populate_checks(cat_frame, cat_vars, tk_cats, preset_cat, default_all_when_empty=False)
 
     preset_c = set(defaults.get("presetCountries", ["DE", "FR", "ES", "CZ", "PL"]))
-    for c in ALL_COUNTRIES[:14]:
-        var = tk.BooleanVar(value=(c in preset_c))
-        country_vars[c] = var
-        tk.Checkbutton(c_frame, text=c, variable=var).pack(anchor="w")
+    populate_checks(c_frame, country_vars, ALL_COUNTRIES, preset_c)
 
     def on_sync() -> None:
-        try:
-            sb = [b for b, v in brand_vars.items() if v.get()]
-            scat = [c for c, v in cat_vars.items() if v.get()]
-            sc = [c for c, v in country_vars.items() if v.get()]
-            save_user_settings(
-                url_var.get(),
-                path_var.get(),
-                sb,
-                scat,
-                sc,
-                defaults.get("gridDensity", "2x3"),
-                bool(defaults.get("groupByCategory", True)),
-                bool(defaults.get("showCoverBanner", True)),
-            )
-            res = fetch_lidlr_catalog(url_var.get(), path_var.get(), sb, scat, sc)
-            if res["products"]:
-                products.clear()
-                products.extend(res["products"])
-                status_var.set(f"Synced {len(res['products'])} products from Lidlr API.")
-        except Exception as exc:
-            messagebox.showwarning("Sync Failed", str(exc))
+        sb = [b for b, v in brand_vars.items() if v.get()]
+        scat = [c for c, v in cat_vars.items() if v.get()]
+        sc = [c for c, v in country_vars.items() if v.get()]
+        save_user_settings(
+            url_var.get(),
+            path_var.get(),
+            sb,
+            scat,
+            sc,
+            defaults.get("gridDensity", "2x3"),
+            bool(defaults.get("groupByCategory", True)),
+            bool(defaults.get("showCoverBanner", True)),
+        )
+        status_var.set("Syncing brands, categories, images & country prices from Lidlr...")
+
+        def worker() -> None:
+            try:
+                def report_prog(msg: str) -> None:
+                    root.after(0, lambda m=msg: status_var.set(m))
+
+                res = fetch_lidlr_catalog(
+                    url_var.get(), path_var.get(), sb, scat, sc, progress_cb=report_prog
+                )
+
+                def finish() -> None:
+                    fetched = res["products"]
+                    if fetched:
+                        products.clear()
+                        products.extend(fetched)
+                        merged_brands = list(res["brands"])
+                        for _, tname, _ in LIDLR_BRAND_TREE:
+                            if not any(mb.lower() == tname.lower() for mb in merged_brands):
+                                merged_brands.append(tname)
+                        populate_checks(
+                            b_frame,
+                            brand_vars,
+                            merged_brands,
+                            set(sb) or {p["brand"] for p in fetched},
+                            sub_items=SUBBRAND_SET,
+                        )
+                        populate_checks(
+                            cat_frame,
+                            cat_vars,
+                            res["categories"],
+                            set(scat),
+                            default_all_when_empty=False,
+                        )
+                        status_var.set(
+                            f"Synced {len(fetched)} live products across {len(sc or res['countries'])} markets."
+                        )
+                    else:
+                        status_var.set("Connected, but 0 products matched those filters.")
+
+                root.after(0, finish)
+            except Exception as exc:
+                root.after(0, lambda e=exc: messagebox.showwarning("Sync Failed", str(e)))
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def on_export() -> None:
         sb = [b for b, v in brand_vars.items() if v.get()]
@@ -1507,7 +1577,12 @@ def run_tk_app(defaults: Dict[str, Any]) -> None:
             status_var.set(f"Exported {pages} pages to {out}")
 
     tk.Button(top, text="Sync API", command=on_sync).pack(side="left", padx=4)
-    tk.Button(root, text="Generate Catalog PDF", command=on_export, padx=14, pady=6).pack(pady=10)
+
+    footer = tk.Frame(root, padx=12, pady=10)
+    footer.pack(fill="x")
+    tk.Button(footer, text="Generate Catalog PDF...", command=on_export, padx=14, pady=6).pack(
+        side="right"
+    )
     root.mainloop()
 
 
@@ -1526,12 +1601,137 @@ exec python3 /usr/share/lidlr-catalog/app.py "$@"
 `;
 }
 
+export function generateAppRunScript(): string {
+  return `#!/bin/sh
+set -e
+APPDIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+export APPDIR
+
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "Python 3 is required to run Lidlr Catalog Studio." >&2
+  exit 1
+fi
+
+if ! python3 -c "import reportlab, PIL" >/dev/null 2>&1; then
+  VENV_DIR="\${XDG_DATA_HOME:-$HOME/.local/share}/lidlr-catalog/appimage-venv"
+  if [ ! -x "$VENV_DIR/bin/python3" ]; then
+    echo "Installing first-time Python PDF dependencies (reportlab, pillow) into $VENV_DIR..."
+    python3 -m venv --system-site-packages "$VENV_DIR" 2>/dev/null || python3 -m venv "$VENV_DIR"
+    "$VENV_DIR/bin/pip" install --quiet reportlab pillow
+  fi
+  exec "$VENV_DIR/bin/python3" "$APPDIR/usr/share/lidlr-catalog/app.py" "$@"
+fi
+
+exec python3 "$APPDIR/usr/share/lidlr-catalog/app.py" "$@"
+`;
+}
+
+export function generateAppIconSvg(): string {
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <rect width="128" height="128" rx="24" fill="#0050AA"/>
+  <rect x="0" y="106" width="128" height="22" rx="0" fill="#FACC15"/>
+  <rect x="24" y="22" width="80" height="72" rx="8" fill="#FFFFFF"/>
+  <rect x="34" y="34" width="60" height="10" rx="3" fill="#0050AA"/>
+  <rect x="34" y="52" width="26" height="26" rx="4" fill="#F1F5F9"/>
+  <rect x="66" y="52" width="28" height="10" rx="3" fill="#DC2626"/>
+  <rect x="66" y="68" width="28" height="10" rx="3" fill="#CBD5E1"/>
+</svg>
+`;
+}
+
+export function generateWindowsLaunchPs1(
+  appPy: string,
+  pdfGenPy: string,
+  defaultsJson: string
+): string {
+  const appB64 = Buffer.from(appPy, 'utf8').toString('base64');
+  const pdfB64 = Buffer.from(pdfGenPy, 'utf8').toString('base64');
+  const defB64 = Buffer.from(defaultsJson, 'utf8').toString('base64');
+
+  return `$ErrorActionPreference = "Stop"
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+
+$AppDir = Join-Path $env:LOCALAPPDATA "LidlrCatalogStudio"
+New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
+
+$AppB64 = "${appB64}"
+$PdfB64 = "${pdfB64}"
+$DefB64 = "${defB64}"
+
+[System.IO.File]::WriteAllBytes((Join-Path $AppDir "app.py"), [System.Convert]::FromBase64String($AppB64))
+[System.IO.File]::WriteAllBytes((Join-Path $AppDir "pdf_generator.py"), [System.Convert]::FromBase64String($PdfB64))
+[System.IO.File]::WriteAllBytes((Join-Path $AppDir "defaults.json"), [System.Convert]::FromBase64String($DefB64))
+
+function Find-Python {
+  foreach ($cmd in @("python.exe", "python3.exe", "py.exe")) {
+    $found = Get-Command $cmd -ErrorAction SilentlyContinue
+    if ($found) {
+      if ($cmd -eq "py.exe") {
+        try { & py -3 -c "import sys" 2>$null; if ($LASTEXITCODE -eq 0) { return @("py", "-3") } } catch {}
+      } else {
+        try { & $found.Source -c "import sys; assert sys.version_info[0]==3" 2>$null; if ($LASTEXITCODE -eq 0) { return @($found.Source) } } catch {}
+      }
+    }
+  }
+  $candidates = Get-ChildItem -Path (Join-Path $env:LOCALAPPDATA "Programs\\Python") -Filter "python.exe" -Recurse -ErrorAction SilentlyContinue
+  if ($candidates) { return @($candidates[0].FullName) }
+  return $null
+}
+
+$PyCmd = Find-Python
+if (-not $PyCmd) {
+  Write-Host "Python 3 not detected. Attempting automatic install via winget..."
+  $winget = Get-Command winget.exe -ErrorAction SilentlyContinue
+  if ($winget) {
+    & winget install -e --id Python.Python.3.12 --accept-package-agreements --accept-source-agreements
+    $env:Path = [System.Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path", "User")
+    $PyCmd = Find-Python
+  }
+}
+
+if (-not $PyCmd) {
+  Write-Host "Please install Python 3 from https://www.python.org/downloads/ and re-run this executable." -ForegroundColor Yellow
+  Read-Host "Press Enter to exit"
+  exit 1
+}
+
+$PyExe = $PyCmd[0]
+$PyArgs = if ($PyCmd.Length -gt 1) { $PyCmd[1..($PyCmd.Length - 1)] } else { @() }
+
+& $PyExe @PyArgs -c "import reportlab, PIL" 2>$null
+$HasSysLibs = ($LASTEXITCODE -eq 0)
+
+if (-not $HasSysLibs) {
+  $VenvDir = Join-Path $AppDir "venv"
+  $VenvPy = Join-Path $VenvDir "Scripts\\python.exe"
+  if (-not (Test-Path $VenvPy)) {
+    Write-Host "Installing first-time PDF dependencies (reportlab, pillow)..."
+    & $PyExe @PyArgs -m venv $VenvDir
+    & $VenvPy -m pip install --quiet --upgrade pip
+    & $VenvPy -m pip install --quiet reportlab pillow
+  }
+  $RunPy = Join-Path $VenvDir "Scripts\\pythonw.exe"
+  if (-not (Test-Path $RunPy)) { $RunPy = $VenvPy }
+  Start-Process -FilePath $RunPy -ArgumentList (Join-Path $AppDir "app.py")
+} else {
+  $PyW = $PyExe -replace "python\\.exe$", "pythonw.exe"
+  if (($PyArgs.Count -eq 0) -and (Test-Path $PyW)) {
+    Start-Process -FilePath $PyW -ArgumentList (Join-Path $AppDir "app.py")
+  } else {
+    & $PyExe @PyArgs (Join-Path $AppDir "app.py")
+  }
+}
+`;
+}
+
 export function generateDesktopEntry(): string {
   return `[Desktop Entry]
 Type=Application
 Name=Lidlr Catalog Studio
 Comment=Generate multi-country retail flyer PDF catalogs from the Lidlr API
 Exec=/usr/bin/lidlr-catalog
+Icon=lidlr-catalog
 Terminal=false
 Categories=Office;Utility;
 `;
@@ -1630,4 +1830,5 @@ License: MIT
  SOFTWARE.
 `;
 }
+
 

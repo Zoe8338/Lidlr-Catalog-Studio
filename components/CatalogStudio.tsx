@@ -504,7 +504,7 @@ export default function CatalogStudio() {
                 { id: 'builder', label: 'Catalog Builder' },
                 { id: 'preview', label: 'Flyer Preview' },
                 { id: 'api', label: 'API & Data' },
-                { id: 'deb', label: '.deb Desktop App' },
+                { id: 'deb', label: 'Desktop App' },
               ] as Array<{ id: StudioTab; label: string }>
             ).map((item) => (
               <button
@@ -543,7 +543,7 @@ export default function CatalogStudio() {
               { id: 'builder', label: 'Catalog Builder' },
               { id: 'preview', label: 'Flyer Preview' },
               { id: 'api', label: 'API & Data' },
-              { id: 'deb', label: '.deb Desktop App' },
+              { id: 'deb', label: 'Desktop App' },
             ] as Array<{ id: StudioTab; label: string }>
           ).map((item) => (
             <button
@@ -590,12 +590,12 @@ export default function CatalogStudio() {
             <section className="flex flex-col justify-between gap-4 rounded-xl border border-slate-200 bg-white px-6 py-5 lg:flex-row lg:items-center">
               <div className="max-w-2xl">
                 <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl text-balance">
-                  Multi-country Lidlr brand catalogues for print and Linux desktop
+                  Multi-country Lidlr brand catalogues for print and desktop
                 </h1>
                 <p className="mt-1.5 text-sm text-slate-600">
                   Filter Lidl private-label brands, product categories, and European country
                   markets directly from Lidlr, inspect aspect-safe catalogue spreads, and export
-                  a print-ready PDF or `.deb` desktop installer.
+                  a print-ready PDF or desktop app (.deb, .AppImage, .exe).
                 </p>
               </div>
 
@@ -620,7 +620,7 @@ export default function CatalogStudio() {
                   className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-900 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0"
                 >
                   <Package className="h-4 w-4 text-[#0050AA]" />
-                  Download .deb App
+                  Desktop Downloads
                 </button>
               </div>
             </section>

@@ -1,6 +1,6 @@
 import zlib from 'zlib';
 
-interface TarEntry {
+export interface TarEntry {
   path: string;
   content?: Buffer;
   mode: number;
@@ -38,7 +38,7 @@ function createTarHeader(entry: TarEntry, mtimeSec: number): Buffer {
   return header;
 }
 
-function buildTarGz(entries: TarEntry[]): Buffer {
+export function buildTarGz(entries: TarEntry[]): Buffer {
   const mtimeSec = Math.floor(Date.now() / 1000);
   const chunks: Buffer[] = [];
 
